@@ -81,6 +81,7 @@ Statuses: **done** (run on the real data), **code ready** (written and tested on
 | Q8 | Which hand is eating (nice to have) | not started | |
 | Demo | Causal (no look-ahead) gesture model | done | `fd1_cnn_causal_cw_none`: bite F1 0.751, 0 s look-ahead |
 | Demo | Short look-ahead (`--lookahead-seconds`) and rotation augmentation (`--rotate-degrees`) for the demo model | code ready, checked on synthetic data | |
+| Demo | Orientation stress test (`rotation_stress_fd1.py`) and axis search for phone recordings (`find_axes.py`) | code ready, checked on synthetic data; needs the prepared KU Leuven files to run on real data | |
 | Demo | Trained checkpoints (`best.pt`) available to the demo machine | done | Five verified final checkpoints tracked in Git (`results/final_model_checkpoints.json`) |
 | Demo | Phone-to-model converter, Sensor Logger on iOS and Android (live push, export zip, saved sessions) | done | Real Sensor Logger sessions (99 readings/s) read correctly; the parser now skips Sensor Logger's test ping (`values: []`), which used to crash replays |
 | Demo | Live bite and meal output (replay and HTTP) and browser dashboard (`--ui`) | code ready, checked with replays | |
@@ -1151,6 +1152,20 @@ python scripts\train\train_fd1.py --model cnn --causal --lookahead-seconds 1 --r
   - the best look-ahead plus `--rotate-degrees 180`
 
   Then score only the chosen one on test with `--eval-test`.
+
+### Orientation stress test
+
+```powershell
+python scripts\train\rotation_stress_fd1.py fd1_cnn_causal_cw_none fd1_cnn_causal_rot180 --split validation --angles 0 15 30 45 90 180 --repeats 2
+```
+
+This simulates a sensor worn at a different angle on the wrist, which is what went wrong with the real phone sessions.
+
+- **How it works:** every recording of the split is turned by exactly the given angle, around a random axis that is fixed per recording, angle and repeat, so every model faces the same rotations. The same rotation is applied to the accelerometer and the gyroscope.
+- **What it scores:** eating and drinking F1, bite F1 and bite-count MAE, exactly as in `train_fd1.py`.
+- **Output:** `results/rotation_stress_<split>.csv` and `.json`, and a chart in `results/figures/rotation_stress_<split>.png` when matplotlib is installed.
+- **Split:** use `--split validation` while choosing the demo model, so the test split stays untouched.
+- **Synthetic-data check:** a plain causal CNN dropped from bite F1 1.00 to 0.31 at 30°. One trained with `--rotate-degrees 180` stayed between 0.82 and 1.00 at every angle. Real-data numbers need the prepared KU Leuven files.
 
 ## int8 (Q6)
 

@@ -136,9 +136,13 @@ def seed_worker(worker_id):
 
 
 def random_rotation(max_degrees):
-    axis = np.random.normal(size=3)
-    axis /= np.linalg.norm(axis)
-    angle = np.radians(np.random.uniform(0, max_degrees))
+    return rotation_matrix(np.random.normal(size=3), np.random.uniform(0, max_degrees))
+
+
+def rotation_matrix(axis, degrees):
+    axis = np.asarray(axis, dtype=np.float64)
+    axis = axis / np.linalg.norm(axis)
+    angle = np.radians(degrees)
     cross = np.array(
         [
             [0, -axis[2], axis[1]],
