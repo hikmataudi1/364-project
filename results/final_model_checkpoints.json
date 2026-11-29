@@ -38,6 +38,13 @@
                        "bytes":  642561,
                        "sha256":  "5dba70ecdebfeb77557f4400aefb4740160e5266c3d1d7df88c24b351d9236a8",
                        "git_blob":  "eef2fb8ee8d2aeeb412c1ace2b54504484f44416"
+                   },
+                   {
+                       "run":  "fd1_cnn_causal_la1_rot180",
+                       "path":  "results/runs/fd1_cnn_causal_la1_rot180/best.pt",
+                       "bytes":  863927,
+                       "sha256":  "5c2fde8dafa9f3abae271c911d909e55a212c486f5dfe5fe8b7c86a4ad8aa2c1",
+                       "git_blob":  "7a017c11f0d2aa29ee2113163d164afbdeede1d4"
                    }
                ]
 }

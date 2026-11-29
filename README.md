@@ -80,9 +80,10 @@ Statuses: **done** (run on the real data), **code ready** (written and tested on
 | Q9 | Meals per day and time spent eating | done | 3.30 vs 3.11 true meals/day (MAE 1.02); 57.6 vs 47.9 true eating min/day (MAE 25.9) |
 | Q8 | Which hand is eating (nice to have) | not started | |
 | Demo | Causal (no look-ahead) gesture model | done | `fd1_cnn_causal_cw_none`: bite F1 0.751, 0 s look-ahead |
-| Demo | Short look-ahead (`--lookahead-seconds`) and rotation augmentation (`--rotate-degrees`) for the demo model | code ready, checked on synthetic data | |
-| Demo | Orientation stress test (`rotation_stress_fd1.py`) and axis search for phone recordings (`find_axes.py`) | code ready, checked on synthetic data; needs the prepared KU Leuven files to run on real data | |
-| Demo | Trained checkpoints (`best.pt`) available to the demo machine | done | Five verified final checkpoints tracked in Git (`results/final_model_checkpoints.json`) |
+| Demo | Short look-ahead (`--lookahead-seconds`) and rotation augmentation (`--rotate-degrees`) for the demo model | done | `fd1_cnn_causal_la1_rot180`: test bite F1 0.695 (MAE 36.3), 1 s look-ahead; `fd1_cnn_causal_la1` has the best validation bite F1 (0.792) but no rotation robustness |
+| Demo | Orientation stress test (`rotation_stress_fd1.py`) | done | Validation bite F1 of the current demo model falls from 0.734 to 0.300 at 45° and 0.009 at 90°; `fd1_cnn_causal_la1_rot180` stays between 0.595 and 0.714 at every angle |
+| Demo | Axis search for phone recordings (`find_axes.py`) | code ready, checked on synthetic data | Needs a real session with known bite and sip counts |
+| Demo | Trained checkpoints (`best.pt`) available to the demo machine | done | Six verified final checkpoints tracked in Git (`results/final_model_checkpoints.json`), including `fd1_cnn_causal_la1_rot180` |
 | Demo | Phone-to-model converter, Sensor Logger on iOS and Android (live push, export zip, saved sessions) | done | Real Sensor Logger sessions (99 readings/s) read correctly; the parser now skips Sensor Logger's test ping (`values: []`), which used to crash replays |
 | Demo | Live bite and meal output (replay and HTTP) and browser dashboard (`--ui`) | code ready, checked with replays | |
 | Demo | Record a real phone session and check units / axes | units done, axes not started | Two real sessions (6.7 and 1.2 min) gave 9.8 m/s² at rest, so units and gravity are correct. The causal model found only 1–2 bites in minutes of movement: the phone was held differently in each session and no bite count was kept, so `--axes` still needs one strapped recording with a known number of bites and sips |
@@ -1145,18 +1146,27 @@ python scripts\train\train_fd1.py --model cnn --causal --lookahead-seconds 1 --r
 - **`--rotate-degrees D`**: each training window is turned by a random 3D rotation of up to D degrees before scaling. The same rotation is applied to the accelerometer, with gravity included, and the gyroscope, as if the sensor sat at a different angle on the wrist. Use `180` for any orientation. Validation and test windows are never rotated.
 - **Why:** the causal CNN found only 1–2 bites in real phone sessions because the phone's orientation differed from the KU Leuven sensor's. Rotation training should make the demo model less sensitive to how the phone is worn. A short look-ahead should close part of the gap between the causal CNN (test bite F1 0.751) and the CNN with 7.9 s look-ahead (0.776).
 - **Saved settings:** `run_live.py` and `quantize_fd1.py` read both settings from the run's `config.json`. Runs trained before these options load unchanged.
-- **Runs to compare on Colab**, each against `fd1_cnn_causal_cw_none` on validation first:
-  - `--lookahead-seconds 1`
-  - `--lookahead-seconds 2`
-  - `--rotate-degrees 180`
-  - the best look-ahead plus `--rotate-degrees 180`
+- **Colab:** `scripts/colab_demo_robustness.ipynb` trains the four runs below, runs the orientation stress test, scores the chosen run on test and backs everything up to Drive.
 
-  Then score only the chosen one on test with `--eval-test`.
+All runs use `--model cnn --causal --class-weight none --lr 5e-4 --dropout 0.2 --epochs 30 --patience 7`. Validation scores:
+
+| Run | Look-ahead | Rotation | Eat F1 | Drink F1 | Bite F1 | Bite MAE |
+|---|---|---|---|---|---|---|
+| `fd1_cnn_causal_cw_none` (current demo) | 0 s | none | 0.594 | 0.751 | 0.734 | 38.7 |
+| `fd1_cnn_causal_la1` | 1 s | none | 0.673 | 0.790 | **0.792** | 25.7 |
+| `fd1_cnn_causal_la2` | 2 s | none | 0.664 | 0.809 | 0.779 | 24.3 |
+| `fd1_cnn_causal_rot180` | 0 s | 180° | 0.479 | 0.690 | 0.666 | 36.7 |
+| `fd1_cnn_causal_la1_rot180` | 1 s | 180° | 0.535 | 0.773 | 0.714 | 36.0 |
+
+- **Look-ahead:** 1 s adds 0.06 bite F1 and cuts bite MAE from 38.7 to 25.7. 2 s is no better than 1 s.
+- **Rotation:** costs accuracy when the sensor sits exactly as in KU Leuven (bite F1 0.792 → 0.714 with 1 s look-ahead), but is the only thing that keeps the model working when it doesn't (see the stress test below).
+- **Chosen run:** `fd1_cnn_causal_la1_rot180`, scored once on test: eat F1 0.525, drink F1 0.747, bite F1 0.695, bite MAE 36.3. int8: 0.87 → 0.27 MB, test bite F1 0.686. The current demo model scores 0.751 on test, but only at 0°.
+- **Not yet checked:** a real phone session with known bite counts through the new model. `fd1_cnn_causal_la1_rot180` stopped at epoch 22 and was still improving slowly, so a longer run (`--epochs 50 --patience 12`) may recover part of the 0° gap.
 
 ### Orientation stress test
 
 ```powershell
-python scripts\train\rotation_stress_fd1.py fd1_cnn_causal_cw_none fd1_cnn_causal_rot180 --split validation --angles 0 15 30 45 90 180 --repeats 2
+python scripts\train\rotation_stress_fd1.py fd1_cnn_causal_cw_none fd1_cnn_causal_la1 fd1_cnn_causal_la2 fd1_cnn_causal_rot180 fd1_cnn_causal_la1_rot180 --split validation --angles 0 15 30 45 90 180 --repeats 2
 ```
 
 This simulates a sensor worn at a different angle on the wrist, which is what went wrong with the real phone sessions.
@@ -1165,7 +1175,21 @@ This simulates a sensor worn at a different angle on the wrist, which is what we
 - **What it scores:** eating and drinking F1, bite F1 and bite-count MAE, exactly as in `train_fd1.py`.
 - **Output:** `results/rotation_stress_<split>.csv` and `.json`, and a chart in `results/figures/rotation_stress_<split>.png` when matplotlib is installed.
 - **Split:** use `--split validation` while choosing the demo model, so the test split stays untouched.
-- **Synthetic-data check:** a plain causal CNN dropped from bite F1 1.00 to 0.31 at 30°. One trained with `--rotate-degrees 180` stayed between 0.82 and 1.00 at every angle. Real-data numbers need the prepared KU Leuven files.
+Validation bite F1 by rotation angle (2 random axes per recording and angle):
+
+| Run | 0° | 15° | 30° | 45° | 90° | 180° |
+|---|---|---|---|---|---|---|
+| `fd1_cnn_causal_cw_none` | 0.734 | 0.715 | 0.627 | 0.300 | 0.009 | 0.034 |
+| `fd1_cnn_causal_la1` | 0.792 | 0.771 | 0.673 | 0.300 | 0.017 | 0.022 |
+| `fd1_cnn_causal_la2` | 0.779 | 0.767 | 0.668 | 0.312 | 0.034 | 0.042 |
+| `fd1_cnn_causal_rot180` | 0.666 | 0.670 | 0.667 | 0.656 | 0.626 | 0.606 |
+| `fd1_cnn_causal_la1_rot180` | 0.714 | 0.712 | 0.698 | 0.687 | 0.642 | 0.595 |
+
+![Bite F1 under sensor rotation](results/figures/rotation_stress_validation.png)
+
+- **Without rotation training:** every model loses most of its bites by 45° and finds almost none at 90°. A phone worn at a different angle from the KU Leuven sensor explains the 1–2 bites found in the real phone sessions.
+- **With rotation training:** bite F1 stays between 0.60 and 0.71 at every angle, and bite MAE between 33.5 and 46.1.
+- **Synthetic-data check (before the real run):** a plain causal CNN dropped from bite F1 1.00 to 0.31 at 30°, and one trained with `--rotate-degrees 180` stayed between 0.82 and 1.00.
 
 ## int8 (Q6)
 

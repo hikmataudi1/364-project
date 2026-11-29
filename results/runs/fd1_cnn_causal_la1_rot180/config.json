@@ -1,0 +1,53 @@
+{
+  "epochs": 30,
+  "batch_size": 64,
+  "lr": 0.0005,
+  "weight_decay": 0.0001,
+  "class_weight": "none",
+  "model": "cnn",
+  "causal": true,
+  "lookahead_seconds": 1.0,
+  "rotate_degrees": 180.0,
+  "channels": 64,
+  "dropout": 0.2,
+  "max_train_windows": 0,
+  "patience": 7,
+  "min_event_seconds": 0.5,
+  "merge_gap_seconds": 0.25,
+  "bout_gap_seconds": 60.0,
+  "num_workers": 0,
+  "seed": 42,
+  "device": "cuda",
+  "run_name": "fd1_cnn_causal_la1_rot180",
+  "eval_test": false,
+  "model_class": "GestureCNN",
+  "parameters": 209027,
+  "size_mb_float32": 0.836108,
+  "context_samples": 253,
+  "lookahead_samples": 16,
+  "inference_chunk_samples": 14400,
+  "class_weights": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "train_windows": 42788,
+  "normalization": {
+    "mean": [
+      -0.3894304931163788,
+      0.2997608184814453,
+      4.147744178771973,
+      0.003274717601016164,
+      0.391253262758255,
+      -0.4209529757499695
+    ],
+    "std": [
+      6.531217575073242,
+      4.461967945098877,
+      4.787959098815918,
+      22.661531448364258,
+      34.9781608581543,
+      30.187152862548828
+    ]
+  }
+}

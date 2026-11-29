@@ -30,5 +30,6 @@ Thumbs.db
 !/results/runs/clemson_cnn_pw_none/best.pt
 !/results/runs/fd1_cnn_cw_none/best.pt
 !/results/runs/fd1_cnn_causal_cw_none/best.pt
+!/results/runs/fd1_cnn_causal_la1_rot180/best.pt
 !/results/runs/fd1_cnn_gru_cw_none/best.pt
 !/results/runs/fd1_transformer_cw_none/best.pt
