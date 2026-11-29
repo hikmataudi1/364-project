@@ -2,6 +2,7 @@ import argparse
 import copy
 import csv
 import time
+from functools import partial
 from collections import defaultdict
 
 import numpy as np
@@ -20,7 +21,9 @@ from common import (
     normalize,
     pick_device,
     predict_sequence,
+    rotate_window,
     save_json,
+    seed_worker,
     set_seed,
 )
 from metrics import (
@@ -30,7 +33,7 @@ from metrics import (
     prf,
     segments,
 )
-from models import GESTURE_MODELS, build_gesture_model
+from models import GESTURE_MODELS, build_gesture_model, gesture_label, gesture_options
 from postprocess import eating_speed, gesture_events
 
 
@@ -59,6 +62,18 @@ def parse_args():
         "--causal",
         action="store_true",
         help="Use only past readings (cnn only). Needed for the live demo.",
+    )
+    parser.add_argument(
+        "--lookahead-seconds",
+        type=float,
+        default=0.0,
+        help="With --causal: let each label see this much future (adds this much delay live).",
+    )
+    parser.add_argument(
+        "--rotate-degrees",
+        type=float,
+        default=0.0,
+        help="Rotate each training window by a random 3D rotation of up to this angle (180 = any orientation).",
     )
     parser.add_argument("--channels", type=int, default=64)
     parser.add_argument("--dropout", type=float, default=0.1)
@@ -345,7 +360,14 @@ def train_epoch(model, loader, optimizer, loss_fn, device):
         targets = targets.to(device)
 
         optimizer.zero_grad()
-        loss = loss_fn(model(inputs), targets)
+        logits = model(inputs)
+        crop = getattr(model, "train_crop", 0)
+
+        if crop:
+            logits = logits[..., :-crop]
+            targets = targets[..., :-crop]
+
+        loss = loss_fn(logits, targets)
         loss.backward()
         optimizer.step()
 
@@ -368,7 +390,12 @@ def main():
         for split_name in ("train", "validation", "test")
     }
 
-    train_set = WindowDataset(rows["train"], store, mean, std, gesture_target)
+    augment = (
+        partial(rotate_window, max_degrees=args.rotate_degrees)
+        if args.rotate_degrees > 0
+        else None
+    )
+    train_set = WindowDataset(rows["train"], store, mean, std, gesture_target, augment)
 
     sampler = None
     if args.max_train_windows:
@@ -384,18 +411,29 @@ def main():
         shuffle=sampler is None,
         sampler=sampler,
         num_workers=args.num_workers,
+        worker_init_fn=seed_worker,
         drop_last=True,
     )
 
     if args.causal and args.model != "cnn":
         raise SystemExit("--causal is only implemented for --model cnn")
 
-    model_options = {"channels": args.channels, "dropout": args.dropout}
+    if args.lookahead_seconds and not args.causal:
+        raise SystemExit("--lookahead-seconds needs --causal")
 
-    if args.causal:
-        model_options["causal"] = True
-
+    lookahead_samples = round(args.lookahead_seconds * SAMPLE_RATE)
+    model_options = gesture_options(
+        {
+            "channels": args.channels,
+            "dropout": args.dropout,
+            "causal": args.causal,
+            "lookahead_samples": lookahead_samples,
+        }
+    )
     model = build_gesture_model(args.model, **model_options).to(device)
+    label = gesture_label(
+        {"model": args.model, "causal": args.causal, "lookahead_samples": lookahead_samples}
+    )
     weights = class_weights(rows["train"], args.class_weight)
     loss_fn = nn.CrossEntropyLoss(weight=weights.to(device))
     optimizer = torch.optim.AdamW(
@@ -403,7 +441,8 @@ def main():
     )
 
     run_dir = make_run_dir(
-        f"fd1_{args.model}{'_causal' if args.causal else ''}", args.run_name
+        f"fd1_{label}{f'_rot{args.rotate_degrees:g}' if args.rotate_degrees else ''}",
+        args.run_name,
     )
 
     config = {
@@ -481,7 +520,7 @@ def main():
 
     results = {
         "best_epoch": best_epoch,
-        "model": args.model + ("_causal" if args.causal else ""),
+        "model": label,
         "lookahead_seconds": config["lookahead_seconds"],
         "parameters": config["parameters"],
         "size_mb_float32": config["size_mb_float32"],

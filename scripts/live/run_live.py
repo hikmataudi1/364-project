@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
 from common import ROOT, RUNS_DIR, load_json, load_normalization, normalize
 from convert import StreamConverter, load_profiles, read_any_recording
 from metrics import clean_segments, segments
-from models import EpisodeCNN, build_gesture_model
+from models import EpisodeCNN, build_gesture_model, gesture_label, gesture_options
 from postprocess import eating_speed
 from ui_server import LiveState, build_snapshot, start_ui
 
@@ -71,12 +71,7 @@ class GestureTracker:
     def __init__(self, run_name):
         run_dir = RUNS_DIR / run_name
         config = load_json(run_dir / "config.json")
-        options = {"channels": config["channels"], "dropout": config["dropout"]}
-
-        if config.get("causal"):
-            options["causal"] = True
-
-        self.model = build_gesture_model(config["model"], **options)
+        self.model = build_gesture_model(config["model"], **gesture_options(config))
         self.model.load_state_dict(torch.load(run_dir / "best.pt", map_location="cpu"))
         self.model.eval()
 
@@ -97,7 +92,7 @@ class GestureTracker:
         self.emitted_until = {label: -1 for label in EVENT_LABELS}
         self.events = []
 
-        print(f"Gesture model: {run_name} ({config['model']}{', causal' if config.get('causal') else ''}), "
+        print(f"Gesture model: {run_name} ({gesture_label(config)}), "
               f"look-ahead {self.lookahead / self.rate:.1f} s")
 
     @torch.no_grad()

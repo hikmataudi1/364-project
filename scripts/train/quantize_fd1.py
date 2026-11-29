@@ -20,7 +20,7 @@ from common import (
     save_json,
     set_seed,
 )
-from models import build_gesture_model
+from models import build_gesture_model, gesture_label, gesture_options
 from train_fd1 import (
     CACHE_DIR,
     NORMALIZATION_PATH,
@@ -60,12 +60,7 @@ def serialized_mb(model):
 
 
 def load_model(run_dir, config):
-    options = {"channels": config["channels"], "dropout": config["dropout"]}
-
-    if config.get("causal"):
-        options["causal"] = True
-
-    model = build_gesture_model(config["model"], **options)
+    model = build_gesture_model(config["model"], **gesture_options(config))
     model.load_state_dict(torch.load(run_dir / "best.pt", map_location="cpu"))
     return model.eval()
 
@@ -98,7 +93,7 @@ def quantize(model, batches, engine):
         )
         method = f"dynamic int8 on Linear/GRU layers (static failed: {type(error).__name__})"
 
-    for name in ("context", "lookahead", "inference_chunk", "receptive_field"):
+    for name in ("context", "lookahead", "inference_chunk", "receptive_field", "train_crop"):
         if hasattr(model, name):
             setattr(quantized, name, getattr(model, name))
 
@@ -148,7 +143,7 @@ def main():
 
     result = {
         "run": args.run,
-        "model": config["model"] + ("_causal" if config.get("causal") else ""),
+        "model": gesture_label(config),
         "engine": engine,
         "method": method,
         "calibration_windows": sum(len(batch) for batch in batches),

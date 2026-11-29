@@ -43,8 +43,12 @@ class GestureCNN(nn.Module):
         dilations=(1, 2, 4, 8, 16),
         dropout=0.1,
         causal=False,
+        lookahead_samples=0,
     ):
         super().__init__()
+
+        if lookahead_samples and not causal:
+            raise ValueError("lookahead_samples needs causal=True")
 
         self.stem = nn.Sequential(
             PaddedConv1d(in_channels, channels, kernel_size, causal=causal),
@@ -60,13 +64,20 @@ class GestureCNN(nn.Module):
         self.head = nn.Conv1d(channels, num_classes, 1)
 
         self.causal = causal
+        self.shift = lookahead_samples
+        self.train_crop = lookahead_samples
         self.receptive_field = 1 + (kernel_size - 1) * (1 + 2 * sum(dilations))
         self.context = self.receptive_field
-        self.lookahead = 0 if causal else self.receptive_field // 2
+        self.lookahead = lookahead_samples if causal else self.receptive_field // 2
         self.inference_chunk = None
 
     def forward(self, x):
-        return self.head(self.blocks(self.stem(x)))
+        out = self.head(self.blocks(self.stem(x)))
+
+        if self.shift:
+            out = torch.cat([out[..., self.shift:], out[..., -1:].repeat(1, 1, self.shift)], dim=-1)
+
+        return out
 
 
 class GestureCNNGRU(nn.Module):
@@ -197,6 +208,30 @@ GESTURE_MODELS = {
 
 def build_gesture_model(name, **kwargs):
     return GESTURE_MODELS[name](**kwargs)
+
+
+def gesture_options(config):
+    options = {"channels": config["channels"], "dropout": config["dropout"]}
+
+    if config.get("causal"):
+        options["causal"] = True
+
+    if config.get("lookahead_samples") and config.get("causal"):
+        options["lookahead_samples"] = config["lookahead_samples"]
+
+    return options
+
+
+def gesture_label(config):
+    label = config["model"]
+
+    if config.get("causal"):
+        label += "_causal"
+
+    if config.get("causal") and config.get("lookahead_samples"):
+        label += f"_la{config['lookahead_samples']}"
+
+    return label
 
 
 class EpisodeCNN(nn.Module):

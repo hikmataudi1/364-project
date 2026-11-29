@@ -131,13 +131,38 @@ def normalize(X, mean, std):
     return np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
 
 
+def seed_worker(worker_id):
+    np.random.seed((torch.initial_seed() + worker_id) % 2 ** 32)
+
+
+def random_rotation(max_degrees):
+    axis = np.random.normal(size=3)
+    axis /= np.linalg.norm(axis)
+    angle = np.radians(np.random.uniform(0, max_degrees))
+    cross = np.array(
+        [
+            [0, -axis[2], axis[1]],
+            [axis[2], 0, -axis[0]],
+            [-axis[1], axis[0], 0],
+        ]
+    )
+    return np.eye(3) + np.sin(angle) * cross + (1 - np.cos(angle)) * cross @ cross
+
+
+def rotate_window(X, max_degrees):
+    R = random_rotation(max_degrees).astype(np.float32)
+    X = np.asarray(X, dtype=np.float32)
+    return np.hstack([X[:, :3] @ R.T, X[:, 3:] @ R.T])
+
+
 class WindowDataset(Dataset):
-    def __init__(self, rows, store, mean, std, target_fn):
+    def __init__(self, rows, store, mean, std, target_fn, augment=None):
         self.rows = rows
         self.store = store
         self.mean = mean
         self.std = std
         self.target_fn = target_fn
+        self.augment = augment
 
     def __len__(self):
         return len(self.rows)
@@ -148,7 +173,12 @@ class WindowDataset(Dataset):
         end = int(row["end_sample"])
 
         X, y = self.store.get(row["file"])
-        window = normalize(X[start:end], self.mean, self.std)
+        raw = X[start:end]
+
+        if self.augment is not None:
+            raw = self.augment(raw)
+
+        window = normalize(raw, self.mean, self.std)
 
         return (
             torch.from_numpy(window.T.copy()),

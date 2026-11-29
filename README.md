@@ -80,6 +80,7 @@ Statuses: **done** (run on the real data), **code ready** (written and tested on
 | Q9 | Meals per day and time spent eating | done | 3.30 vs 3.11 true meals/day (MAE 1.02); 57.6 vs 47.9 true eating min/day (MAE 25.9) |
 | Q8 | Which hand is eating (nice to have) | not started | |
 | Demo | Causal (no look-ahead) gesture model | done | `fd1_cnn_causal_cw_none`: bite F1 0.751, 0 s look-ahead |
+| Demo | Short look-ahead (`--lookahead-seconds`) and rotation augmentation (`--rotate-degrees`) for the demo model | code ready, checked on synthetic data | |
 | Demo | Trained checkpoints (`best.pt`) available to the demo machine | done | Five verified final checkpoints tracked in Git (`results/final_model_checkpoints.json`) |
 | Demo | Phone-to-model converter, Sensor Logger on iOS and Android (live push, export zip, saved sessions) | done | Real Sensor Logger sessions (99 readings/s) read correctly; the parser now skips Sensor Logger's test ping (`values: []`), which used to crash replays |
 | Demo | Live bite and meal output (replay and HTTP) and browser dashboard (`--ui`) | code ready, checked with replays | |
@@ -1129,8 +1130,27 @@ python scripts\train\train_fd1.py --model cnn --causal --class-weight none --run
 | Model | Look-ahead |
 |---|---|
 | causal CNN | 0 s |
+| causal CNN with `--lookahead-seconds 1` | 1 s |
 | CNN | 7.9 s |
 | CNN-GRU and transformer | 15 s |
+
+### Look-ahead and rotation augmentation (demo robustness)
+
+```powershell
+python scripts\train\train_fd1.py --model cnn --causal --lookahead-seconds 1 --rotate-degrees 180 --class-weight none --lr 5e-4 --dropout 0.2 --epochs 30 --patience 7 --run-name fd1_cnn_causal_la1_rot180
+```
+
+- **`--lookahead-seconds S`** (with `--causal`): the causal network's output is shifted, so the label for time t comes from the output at t + S. Each label sees S seconds of future readings and none beyond that; this was checked by changing readings after t + S and confirming the label doesn't change. In the live demo this adds S seconds of delay. The last S seconds of each training window have no future to see, so they're left out of the loss.
+- **`--rotate-degrees D`**: each training window is turned by a random 3D rotation of up to D degrees before scaling. The same rotation is applied to the accelerometer, with gravity included, and the gyroscope, as if the sensor sat at a different angle on the wrist. Use `180` for any orientation. Validation and test windows are never rotated.
+- **Why:** the causal CNN found only 1–2 bites in real phone sessions because the phone's orientation differed from the KU Leuven sensor's. Rotation training should make the demo model less sensitive to how the phone is worn. A short look-ahead should close part of the gap between the causal CNN (test bite F1 0.751) and the CNN with 7.9 s look-ahead (0.776).
+- **Saved settings:** `run_live.py` and `quantize_fd1.py` read both settings from the run's `config.json`. Runs trained before these options load unchanged.
+- **Runs to compare on Colab**, each against `fd1_cnn_causal_cw_none` on validation first:
+  - `--lookahead-seconds 1`
+  - `--lookahead-seconds 2`
+  - `--rotate-degrees 180`
+  - the best look-ahead plus `--rotate-degrees 180`
+
+  Then score only the chosen one on test with `--eval-test`.
 
 ## int8 (Q6)
 
