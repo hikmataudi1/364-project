@@ -268,7 +268,14 @@ SENSOR_NAMES = {"accelerometer": "acc", "gyroscope": "gyro", "gravity": "gravity
 
 
 def entry_vector(entry):
+    if not isinstance(entry, dict):
+        return None
+
     values = entry.get("values", entry)
+
+    if not isinstance(values, dict):
+        return None
+
     vector = [values.get("x"), values.get("y"), values.get("z")]
     return None if None in vector else [float(value) for value in vector]
 
@@ -284,11 +291,17 @@ def parse_payload(data, state):
 
     entries = data.get("payload", []) if isinstance(data, dict) else data
 
-    if not entries:
+    sensor_entries = [
+        entry
+        for entry in entries
+        if isinstance(entry, dict) and str(entry.get("name", "")).lower() in SENSOR_NAMES
+    ]
+
+    if not sensor_entries:
         print("Test message received (no sensor data). The phone can reach this computer.")
         return None
 
-    names = {str(entry.get("name", "")).lower() for entry in entries}
+    names = {str(entry.get("name", "")).lower() for entry in sensor_entries}
     state.setdefault("names", set()).update(names)
 
     if not state.get("announced"):
@@ -303,7 +316,7 @@ def parse_payload(data, state):
     state.setdefault("messages", []).append(1)
     rows = []
 
-    for entry in sorted(entries, key=lambda item: item.get("time", 0)):
+    for entry in sorted(sensor_entries, key=lambda item: item.get("time", 0)):
         kind = SENSOR_NAMES.get(str(entry.get("name", "")).lower())
         vector = entry_vector(entry)
 

@@ -58,7 +58,7 @@ Phone stream  -> unit/axis conversion -> live gesture model -> browser dashboard
 
 # Progress
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-29.
 
 Statuses: **done** (run on the real data), **code ready** (written and tested on synthetic data, no real-data results yet), **blocked**, **not started**. Run names refer to folders in `results/runs/`.
 
@@ -81,9 +81,9 @@ Statuses: **done** (run on the real data), **code ready** (written and tested on
 | Q8 | Which hand is eating (nice to have) | not started | |
 | Demo | Causal (no look-ahead) gesture model | done | `fd1_cnn_causal_cw_none`: bite F1 0.751, 0 s look-ahead |
 | Demo | Trained checkpoints (`best.pt`) available to the demo machine | done | Five verified final checkpoints tracked in Git (`results/final_model_checkpoints.json`) |
-| Demo | Phone-to-model converter, Sensor Logger on iOS and Android (live push, export zip, saved sessions) | code ready, checked with simulated pushes | |
+| Demo | Phone-to-model converter, Sensor Logger on iOS and Android (live push, export zip, saved sessions) | done | Real Sensor Logger sessions (99 readings/s) read correctly; the parser now skips Sensor Logger's test ping (`values: []`), which used to crash replays |
 | Demo | Live bite and meal output (replay and HTTP) and browser dashboard (`--ui`) | code ready, checked with replays | |
-| Demo | Record a real phone session and check units / axes | blocked | Real-device phone/network validation is pending |
+| Demo | Record a real phone session and check units / axes | units done, axes not started | Two real sessions (6.7 and 1.2 min) gave 9.8 m/s² at rest, so units and gravity are correct. The causal model found only 1–2 bites in minutes of movement: the phone was held differently in each session and no bite count was kept, so `--axes` still needs one strapped recording with a known number of bites and sips |
 | Report | Results, privacy design, limitations | done | See the README sections below |
 
 Real-data results: 18 training runs (13 KU Leuven, 5 Clemson), run on Colab and summarized in [RESULTS_SUMMARY.md](RESULTS_SUMMARY.md). The notebook `results_analysis.ipynb` draws the comparison charts, which are saved in `results/figures/`. Tuning used validation only. Each final model was scored once on the test split.
