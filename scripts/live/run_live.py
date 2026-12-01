@@ -96,13 +96,13 @@ class GestureTracker:
               f"look-ahead {self.lookahead / self.rate:.1f} s")
 
     @torch.no_grad()
-    def update(self, new_samples):
-        if not len(new_samples):
+    def update(self, new_samples, final=False):
+        if not len(new_samples) and not final:
             return []
 
         self.samples = np.vstack([self.samples, new_samples])
         now = self.sample_offset + len(self.samples)
-        ready = now - self.lookahead
+        ready = now if final else now - self.lookahead
 
         if ready <= self.finalized:
             return []
@@ -119,7 +119,7 @@ class GestureTracker:
         self.finalized = ready
 
         found = []
-        closed_before = self.finalized - self.merge_gap - 1
+        closed_before = self.finalized if final else self.finalized - self.merge_gap - 1
 
         for label, name in EVENT_LABELS.items():
             for start, end in clean_segments(segments(self.labels == label), self.merge_gap, self.min_length):
@@ -539,8 +539,9 @@ def main():
     except KeyboardInterrupt:
         pass
 
-    if len(pending):
-        gestures.update(pending)
+    for event in gestures.update(pending, final=True):
+        counts[event["type"]] += 1
+        print(f"[{clock(event['start'])}] {event['type']} {counts[event['type']]}")
 
     print()
     print(f"Stream length {clock(stream_end)}: {counts['bite']} bites, {counts['sip']} sips")

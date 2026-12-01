@@ -171,8 +171,8 @@ class Session:
     def finish(self):
         with self.lock:
             if not self.finished:
-                if len(self.pending):
-                    for event in self.gestures.update(self.pending):
+                if self.stream_end:
+                    for event in self.gestures.update(self.pending, final=True):
                         self.counts[event["type"]] += 1
                     self.pending = self.pending[:0]
                 self.finished = True
@@ -344,7 +344,7 @@ def run_replay(session, path, speed):
 @app.post("/sessions/{session_id}/replay")
 async def replay(session_id: str, file: UploadFile = File(...), speed: float = 1.0):
     session = get_session(session_id)
-    if session.messages or session.replaying:
+    if session.messages or session.replaying or session.finished or session.stream_end:
         raise HTTPException(409, "Session already has data")
     suffix = Path(file.filename or "recording.csv").suffix or ".csv"
     content = await file.read()
