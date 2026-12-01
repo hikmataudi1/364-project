@@ -7,4 +7,4 @@ export const firebaseConfig = {
   appId: "1:565954564598:web:999b5d5e70fa5d261277d7",
 };
 
-export const defaultApiUrl = "http://localhost:8000";
+export const defaultApiUrl = "https://bite-monitor-api.onrender.com";
