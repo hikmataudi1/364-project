@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bite Monitor</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+<div class="page">
+  <div class="topbar">
+    <span class="brand">Bite Monitor</span>
+    <nav id="nav" class="hidden">
+      <button data-view="live" class="active">Live</button>
+      <button data-view="history">History</button>
+    </nav>
+    <div class="user hidden" id="user">
+      <img id="avatar" alt="" referrerpolicy="no-referrer">
+      <span id="user-name"></span>
+      <button class="btn small" id="sign-out">Sign out</button>
+    </div>
+  </div>
+
+  <section class="login hidden" id="login-view">
+    <div class="card">
+      <h1>Detect bites and sips from your wrist</h1>
+      <p>Strap your phone to your wrist, stream its motion sensors with Sensor Logger, and see bites, sips and meals live. Every session is saved to your history.</p>
+      <button class="btn primary" id="sign-in">Sign in with Google</button>
+      <span class="msg error" id="login-error"></span>
+    </div>
+  </section>
+
+  <div id="live-view" class="hidden" style="display:grid;gap:16px">
+    <section class="panel" id="setup-panel">
+      <h2>New session</h2>
+      <div class="setup">
+        <label class="field">Gesture model
+          <select id="gesture-run"></select>
+          <span class="hint" id="gesture-hint"></span>
+        </label>
+        <label class="field">Phone source
+          <select id="profile"></select>
+        </label>
+        <label class="field">Axis map
+          <input id="axes" value="x,y,z" spellcheck="false">
+          <span class="hint">phone axes → training axes, e.g. -y,x,z</span>
+        </label>
+        <label class="check"><input type="checkbox" id="meal-on" checked> Meal detection</label>
+        <label class="field">Model server
+          <input id="api-url" spellcheck="false">
+          <span class="hint">hosted API, or http://localhost:8000 for a local one</span>
+        </label>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="start">Start listening</button>
+        <span class="msg" id="setup-msg"></span>
+      </div>
+    </section>
+
+    <section class="panel hidden" id="connect-panel">
+      <h2>Connect your phone <span class="pill" id="phone-status"><span class="dot"></span><span id="phone-status-text">Waiting for phone</span></span></h2>
+      <div class="connect">
+        <div class="qr" id="qr"></div>
+        <div>
+          <div class="url"><code id="push-url"></code><button class="btn small" id="copy-url">Copy</button></div>
+          <ol class="steps">
+            <li>Open Sensor Logger, turn on Accelerometer, Gravity and Gyroscope.</li>
+            <li>Settings → Data Streaming → HTTP Push: paste this URL (or scan the code), turn it on.</li>
+            <li>Settings → Standardise Units &amp; Frames: on. Strap the phone to your eating wrist.</li>
+            <li>Press Start recording. Bites and sips show up below.</li>
+          </ol>
+          <div class="actions">
+            <label class="btn small">Replay a recording instead<input type="file" id="replay-file" accept=".csv,.zip,.jsonl" hidden></label>
+            <button class="btn danger" id="stop">Stop and save</button>
+            <span class="msg" id="live-msg"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="dashboard" class="hidden" style="display:grid;gap:16px">
+      <header>
+        <h1>Live session</h1>
+        <span class="pill" id="status"><span class="dot"></span><span id="status-text">Waiting for data</span></span>
+        <span class="sub" id="source"></span>
+        <span class="clock" id="clock" aria-label="Stream time">00:00:00</span>
+      </header>
+
+      <section class="tiles" aria-label="Summary">
+        <div class="tile bites"><div class="label">Bites</div><div class="value" id="bites">0</div><div class="note" id="bites-note"></div></div>
+        <div class="tile sips"><div class="label">Sips</div><div class="value" id="sips">0</div><div class="note" id="sips-note"></div></div>
+        <div class="tile"><div class="label">Eating speed</div><div class="value" id="rate">–</div><div class="note">bites per minute</div></div>
+        <div class="tile"><div class="label">Between bites</div><div class="value" id="gap">–</div><div class="note">median seconds</div></div>
+        <div class="tile"><div class="label">Meal</div><div class="meal-state" id="meal-state">–</div><div class="note" id="meal-note"></div></div>
+      </section>
+
+      <section class="main">
+        <div class="panel charts">
+          <div>
+            <h2>Accelerometer <span class="sub">m/s², last 30 s</span>
+              <span class="legend"><span><i style="background:var(--x)"></i>x</span><span><i style="background:var(--y)"></i>y</span><span><i style="background:var(--z)"></i>z</span></span>
+            </h2>
+            <canvas class="c-signal" id="acc" role="img" aria-label="Accelerometer over the last 30 seconds"></canvas>
+          </div>
+          <div>
+            <h2>Gyroscope <span class="sub">°/s, last 30 s</span>
+              <span class="legend"><span><i style="background:var(--x)"></i>x</span><span><i style="background:var(--y)"></i>y</span><span><i style="background:var(--z)"></i>z</span></span>
+            </h2>
+            <canvas class="c-signal" id="gyro" role="img" aria-label="Gyroscope over the last 30 seconds"></canvas>
+          </div>
+          <div>
+            <h2>Model output <span class="sub">score per moment, label strip below</span>
+              <span class="legend"><span><i style="background:var(--eating)"></i>eating</span><span><i style="background:var(--drinking)"></i>drinking</span><span><i class="block" style="background:var(--eating-soft)"></i>detected bite</span><span><i class="block" style="background:var(--drinking-soft)"></i>detected sip</span></span>
+            </h2>
+            <canvas class="c-model" id="model" role="img" aria-label="Eating and drinking scores over the last 30 seconds"></canvas>
+          </div>
+        </div>
+        <div class="side">
+          <div class="panel">
+            <h2>Events <span class="sub" id="event-count"></span></h2>
+            <ul class="log" id="log"><li class="empty">No bites or sips yet.</li></ul>
+          </div>
+          <div class="panel" id="meal-panel" hidden>
+            <h2>Meal score <span class="sub">per 3-minute step</span></h2>
+            <canvas class="c-meal" id="meal" role="img" aria-label="Meal score per 3-minute step"></canvas>
+          </div>
+        </div>
+      </section>
+      <footer id="footer"></footer>
+    </div>
+  </div>
+
+  <div id="history-view" class="hidden" style="display:grid;gap:16px">
+    <section class="totals" id="totals"></section>
+    <section class="panel">
+      <h2>Your sessions <span class="sub" id="history-count"></span></h2>
+      <div class="table-wrap">
+        <table class="history">
+          <thead><tr><th>Date</th><th>Length</th><th>Bites</th><th>Sips</th><th>Bites/min</th><th>Meals</th><th>Model</th><th></th></tr></thead>
+          <tbody id="history-rows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel hidden" id="detail">
+      <h2 id="detail-title"></h2>
+      <canvas class="timeline" id="timeline" role="img" aria-label="Bites and sips over the session"></canvas>
+      <ul class="log" id="detail-log"></ul>
+    </section>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
