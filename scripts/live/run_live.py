@@ -104,19 +104,20 @@ class GestureTracker:
         now = self.sample_offset + len(self.samples)
         ready = now if final else now - self.lookahead
 
-        if ready <= self.finalized:
+        if ready <= self.finalized and not final:
             return []
 
-        left = max(self.finalized - self.context, self.sample_offset)
-        piece = normalize(self.samples[left - self.sample_offset:], self.mean, self.std)
-        logits = self.model(torch.from_numpy(piece.T.copy()).unsqueeze(0))[0]
-        window = slice(self.finalized - left, ready - left)
-        new_labels = logits.argmax(dim=0).numpy().astype(np.uint8)[window]
-        new_probabilities = torch.softmax(logits, dim=0).numpy().T[window].astype(np.float32)
+        if ready > self.finalized:
+            left = max(self.finalized - self.context, self.sample_offset)
+            piece = normalize(self.samples[left - self.sample_offset:], self.mean, self.std)
+            logits = self.model(torch.from_numpy(piece.T.copy()).unsqueeze(0))[0]
+            window = slice(self.finalized - left, ready - left)
+            new_labels = logits.argmax(dim=0).numpy().astype(np.uint8)[window]
+            new_probabilities = torch.softmax(logits, dim=0).numpy().T[window].astype(np.float32)
 
-        self.labels = np.concatenate([self.labels, new_labels])
-        self.probabilities = np.vstack([self.probabilities, new_probabilities])
-        self.finalized = ready
+            self.labels = np.concatenate([self.labels, new_labels])
+            self.probabilities = np.vstack([self.probabilities, new_probabilities])
+            self.finalized = ready
 
         found = []
         closed_before = self.finalized if final else self.finalized - self.merge_gap - 1
