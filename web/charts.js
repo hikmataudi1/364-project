@@ -190,6 +190,7 @@ function render(state) {
   const status = $("status");
   status.classList.remove("live", "done", "lost");
   if (state.finished) { status.classList.add("done"); $("status-text").textContent = "Finished"; }
+  else if (state.signals && state.connection && !state.connection.replaying && state.connection.seconds_since_message > 5) { status.classList.add("lost"); $("status-text").textContent = "Paused, no new data"; }
   else if (state.signals) { status.classList.add("live"); $("status-text").textContent = "Streaming"; }
   else { $("status-text").textContent = "Waiting for data"; }
 
