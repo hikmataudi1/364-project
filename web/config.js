@@ -1,5 +1,7 @@
+import firebaseApiKey from "./firebase-key.js";
+
 export const firebaseConfig = {
-  apiKey: "AIzaSyCYXDeDaDQT7w4N8siHsMpRZXaJDfRk_iw",
+  apiKey: firebaseApiKey,
   authDomain: "bite-monitor.firebaseapp.com",
   projectId: "bite-monitor",
   storageBucket: "bite-monitor.firebasestorage.app",

@@ -24,7 +24,12 @@ Thumbs.db
 # Model checkpoints
 *.pt
 
-.env/
+.env
+.env.*
+!.env.example
+firebase-key.js
+node_modules/
+web/dist/
 
 # Selected final checkpoints
 !/results/runs/clemson_cnn_pw_none/best.pt

@@ -272,8 +272,14 @@ def entry_vector(entry):
     if not isinstance(values, dict):
         return None
 
-    vector = [values.get("x"), values.get("y"), values.get("z")]
-    return None if None in vector else [float(value) for value in vector]
+    x = values.get("x")
+    y = values.get("y")
+    z = values.get("z")
+
+    if x is None or y is None or z is None:
+        return None
+
+    return [float(x), float(y), float(z)]
 
 
 def parse_payload(data, state):
@@ -477,6 +483,9 @@ def main():
     last_publish = 0.0
 
     def publish(finished=False):
+        if state is None:
+            return
+
         rate_window_span = (rate_window[-1][0] - rate_window[0][0]) if len(rate_window) > 1 else 0
         rates = None
         if rate_window_span > 0:
@@ -525,7 +534,7 @@ def main():
                     print(f"[{clock(event['start'])}] {event['type']} {counts[event['type']]}")
                 pending = pending[:0]
 
-            if meals:
+            if meals is not None and meal_converter is not None:
                 for change in meals.update(meal_converter.push(times, acc, gyro, gravity)):
                     if change["type"] == "meal started":
                         text = "meal started"
