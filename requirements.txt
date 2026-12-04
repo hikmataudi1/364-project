@@ -4,3 +4,8 @@ openpyxl
 torch
 matplotlib
 ipykernel
+fastapi
+pydantic
+uvicorn[standard]
+python-multipart
+httpx
