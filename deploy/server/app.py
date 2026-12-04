@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -84,7 +85,7 @@ MEAL_NAMES = {item["run"] for item in MEAL_RUNS}
 
 
 class Session:
-    def __init__(self, session_id, gesture_run, meal_run, profile, axes):
+    def __init__(self, session_id, gesture_run, meal_run, profile, axes, sensor_source="phone"):
         self.id = session_id
         self.lock = threading.Lock()
         self.created = time.time()
@@ -93,6 +94,9 @@ class Session:
         self.meal_run = meal_run
         self.profile = profile
         self.axes = axes
+        self.sensor_source = sensor_source
+        if sensor_source == "watch" and profile != "sensor_logger":
+            raise ValueError("Apple Watch requires the sensor_logger profile and Standardise Units & Frames on.")
 
         source = PROFILES["sources"][profile]
         self.gestures = GestureTracker(gesture_run)
@@ -119,7 +123,8 @@ class Session:
 
     def info(self):
         return {
-            "source": "replay" if self.replaying else "phone push",
+            "source": f"{self.sensor_source} replay" if self.replaying else f"{self.sensor_source} push",
+            "sensor_source": self.sensor_source,
             "gesture_model": self.gesture_run,
             "meal_model": self.meal_run,
             "lookahead": self.gestures.lookahead / self.gestures.rate,
@@ -134,10 +139,15 @@ class Session:
             self.messages += 1
             if self.finished:
                 return
-            parsed = parse_payload(data, self.parse_state)
+            try:
+                parsed = parse_payload(data, self.parse_state, self.sensor_source)
+            except (KeyError, TypeError, AttributeError, ValueError, OverflowError) as error:
+                self.error = str(error)
+                raise
             if parsed is None:
                 self.test_messages += 1
                 return
+            self.error = None
             self._feed(*parsed)
 
     def feed(self, times, acc, gyro, gravity):
@@ -250,6 +260,7 @@ class SessionRequest(BaseModel):
     meal_run: str | None = DEFAULT_MEAL_RUN
     profile: str = "sensor_logger"
     axes: str = "x,y,z"
+    sensor_source: Literal["phone", "watch"] = "phone"
 
 
 @app.get("/")
@@ -265,6 +276,7 @@ def models():
         "profiles": sorted(PROFILES["sources"]),
         "default_gesture": DEFAULT_GESTURE_RUN,
         "default_meal": DEFAULT_MEAL_RUN,
+        "sensor_sources": ["phone", "watch"],
     }
 
 
@@ -282,7 +294,8 @@ def create_session(body: SessionRequest, request: Request):
 
     session_id = secrets.token_urlsafe(9)
     try:
-        session = Session(session_id, body.gesture_run, body.meal_run or None, body.profile, body.axes)
+        session = Session(session_id, body.gesture_run, body.meal_run or None, body.profile, body.axes,
+                          body.sensor_source)
     except ValueError as error:
         raise HTTPException(400, str(error))
 
@@ -304,7 +317,7 @@ async def push(session_id: str, request: Request):
         raise HTTPException(400, "Body is not JSON")
     try:
         session.push(data)
-    except (KeyError, TypeError, AttributeError, ValueError) as error:
+    except (KeyError, TypeError, AttributeError, ValueError, OverflowError) as error:
         raise HTTPException(400, f"Could not read message: {error}")
     return {"ok": True}
 
@@ -329,16 +342,16 @@ def stop(session_id: str):
 
 def run_replay(session, path, speed):
     try:
-        for times, acc, gyro, gravity in replay_source(path, speed):
+        for times, acc, gyro, gravity in replay_source(path, speed, session.sensor_source):
             if session.finished:
                 break
             session.feed(times, acc, gyro, gravity)
     except (SystemExit, Exception) as error:
         session.error = str(error)
     finally:
+        session.finish()
         session.replaying = False
         os.unlink(path)
-        session.finish()
 
 
 @app.post("/sessions/{session_id}/replay")

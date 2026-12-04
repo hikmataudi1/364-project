@@ -96,6 +96,9 @@ async function loadModels() {
     if (!$("gesture-run").value) $("gesture-run").value = models.default_gesture;
     $("profile").innerHTML = models.profiles.map((p) => `<option>${p}</option>`).join("");
     $("profile").value = store.get("profile", "sensor_logger");
+    const watchSupported = models.sensor_sources?.includes("watch");
+    $("sensor-source").querySelector('[value="watch"]').disabled = !watchSupported;
+    $("sensor-source").value = watchSupported ? store.get("sensorSource", "phone") : "phone";
     $("axes").value = store.get("axes", "x,y,z");
     $("meal-on").checked = store.get("mealOn", "1") === "1";
     $("meal-on").dataset.run = models.default_meal || "";
@@ -127,6 +130,7 @@ $("start").addEventListener("click", async () => {
   store.set("apiUrl", apiUrl());
   store.set("gestureRun", $("gesture-run").value);
   store.set("profile", $("profile").value);
+  store.set("sensorSource", $("sensor-source").value);
   store.set("axes", $("axes").value);
   store.set("mealOn", $("meal-on").checked ? "1" : "0");
   $("start").disabled = true;
@@ -140,10 +144,23 @@ $("start").addEventListener("click", async () => {
         gesture_run: $("gesture-run").value,
         meal_run: $("meal-on").checked ? $("meal-on").dataset.run || null : null,
         profile: $("profile").value,
+        sensor_source: $("sensor-source").value,
         axes: $("axes").value.trim() || "x,y,z",
       }),
     });
     session = { ...created, startedAt: new Date(), saved: false };
+    const watch = created.info.sensor_source === "watch";
+    $("connect-title").textContent = watch ? "Connect your Apple Watch via iPhone" : "Connect your phone";
+    $("phone-status-text").textContent = watch ? "Waiting for watch data" : "Waiting for phone data";
+    $("connect-steps").innerHTML = watch
+      ? `<li>Open Sensor Logger on the paired iPhone and Apple Watch. Enable Wrist Motion on the iPhone.</li>
+         <li>On the iPhone, enable HTTP Push and paste this session URL.</li>
+         <li>Turn on Standardise Units &amp; Frames. Wear the watch on your eating wrist.</li>
+         <li>Start recording from the iPhone with the watch connected. Move the watch and check the graphs.</li>`
+      : `<li>Open Sensor Logger and turn on Accelerometer, Gravity and Gyroscope.</li>
+         <li>Enable HTTP Push and paste this session URL.</li>
+         <li>Turn on Standardise Units &amp; Frames. Strap the phone to your eating wrist.</li>
+         <li>Start recording and check the graphs.</li>`;
     $("setup-panel").classList.add("hidden");
     $("connect-panel").classList.remove("hidden");
     $("dashboard").classList.remove("hidden");
@@ -189,19 +206,29 @@ $("replay-file").addEventListener("change", async (event) => {
 
 function phoneStatus(state) {
   const c = state.connection || {};
+  const watch = state.info?.sensor_source === "watch";
+  const device = watch ? "Watch" : "Phone";
   const pill = $("phone-status");
   pill.classList.remove("live", "lost", "done");
-  let text = "Waiting for phone";
+  let text = `Waiting for ${device.toLowerCase()} data`;
   if (state.finished) { pill.classList.add("done"); text = "Finished"; }
   else if (c.replaying) { pill.classList.add("live"); text = "Replaying file"; }
   else if (c.seconds_since_message != null && c.seconds_since_message < 5) {
     pill.classList.add("live");
-    text = state.signals && state.signals.acc.length ? "Phone streaming" : "Phone connected, waiting for sensor data";
+    text = state.signals && state.signals.acc.length
+      ? `${device} streaming` : `Connected, waiting for ${device.toLowerCase()} data`;
   } else if (c.messages) { pill.classList.add("lost"); text = `No data for ${Math.round(c.seconds_since_message)} s`; }
   $("phone-status-text").textContent = text;
-  const missing = ["accelerometer", "gravity", "gyroscope"].filter((s) => c.sensors?.length && !c.sensors.includes(s));
-  if (missing.length) $("live-msg").textContent = `Turn on ${missing.join(", ")} in Sensor Logger.`;
-  if (c.error) $("live-msg").textContent = `Replay error: ${c.error}`;
+  const needed = watch ? ["wrist motion"] : ["accelerometer", "gravity", "gyroscope"];
+  const missing = needed.filter((s) => c.sensors?.length && !c.sensors.includes(s));
+  if (missing.length && !state.finished && !c.replaying) {
+    $("live-msg").textContent = `Waiting for ${missing.join(", ")}. Check the selected sensors and watch connection in Sensor Logger.`;
+    $("live-msg").dataset.sensorWarning = "1";
+  } else if ($("live-msg").dataset.sensorWarning) {
+    $("live-msg").textContent = "";
+    delete $("live-msg").dataset.sensorWarning;
+  }
+  if (c.error) $("live-msg").textContent = `Input error: ${c.error}`;
 }
 
 async function poll() {
@@ -257,7 +284,8 @@ async function saveSession(state, final) {
     mealModel: info.meal_model || null,
     profile: info.profile || null,
     axes: info.axes || null,
-    source: session.source || "phone push",
+    source: session.source || info.source || "phone push",
+    sensorSource: info.sensor_source || "phone",
     events,
     meals,
   }, { merge: true });

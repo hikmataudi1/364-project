@@ -220,9 +220,9 @@ function render(state) {
 
   const rates = state.rates;
   $("footer").innerHTML = rates
-    ? `Phone ${rates.phone.toFixed(0)} readings/s → model ${rates.model.toFixed(0)}/s. Model look-ahead ${(info.lookahead || 0).toFixed(1)} s.`
+    ? `${info.sensor_source === "watch" ? "Watch" : "Phone"} ${rates.phone.toFixed(0)} readings/s → model ${rates.model.toFixed(0)}/s. Model look-ahead ${(info.lookahead || 0).toFixed(1)} s.`
       + (info.note ? ` <span class="note-warn">${info.note}</span>` : "")
-    : "Waiting for phone data.";
+    : "Waiting for sensor data.";
 
   const now = state.time || 0;
   drawSignals($("acc"), state.signals, now, "acc");

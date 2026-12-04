@@ -25,7 +25,7 @@
   <section class="login hidden" id="login-view">
     <div class="card">
       <h1>Detect bites and sips from your wrist</h1>
-      <p>Strap your phone to your wrist, stream its motion sensors with Sensor Logger, and see bites, sips and meals live. Every session is saved to your history.</p>
+      <p>Stream wrist motion from an Apple Watch or a phone on your wrist with Sensor Logger. See bites, sips and meals live, with sessions saved to your history.</p>
       <button class="btn primary" id="sign-in">Sign in with Google</button>
       <span class="msg error" id="login-error"></span>
     </div>
@@ -39,12 +39,15 @@
           <select id="gesture-run"></select>
           <span class="hint" id="gesture-hint"></span>
         </label>
-        <label class="field">Phone source
+        <label class="field">Device
+          <select id="sensor-source"><option value="phone">Phone</option><option value="watch">Apple Watch</option></select>
+        </label>
+        <label class="field">Sensor profile
           <select id="profile"></select>
         </label>
         <label class="field">Axis map
           <input id="axes" value="x,y,z" spellcheck="false">
-          <span class="hint">phone axes → training axes, e.g. -y,x,z</span>
+          <span class="hint">sensor axes → training axes, e.g. -y,x,z</span>
         </label>
         <label class="check"><input type="checkbox" id="meal-on" checked> Meal detection</label>
         <label class="field">Model server
@@ -59,12 +62,12 @@
     </section>
 
     <section class="panel hidden" id="connect-panel">
-      <h2>Connect your phone <span class="pill" id="phone-status"><span class="dot"></span><span id="phone-status-text">Waiting for phone</span></span></h2>
+      <h2><span id="connect-title">Connect your phone</span> <span class="pill" id="phone-status"><span class="dot"></span><span id="phone-status-text">Waiting for phone</span></span></h2>
       <div class="connect">
         <div class="qr" id="qr"></div>
         <div>
           <div class="url"><code id="push-url"></code><button class="btn small" id="copy-url">Copy</button></div>
-          <ol class="steps">
+          <ol class="steps" id="connect-steps">
             <li>Open Sensor Logger, turn on Accelerometer, Gravity and Gyroscope.</li>
             <li>Settings → Data Streaming → HTTP Push: paste this URL (or scan the code), turn it on.</li>
             <li>Settings → Standardise Units &amp; Frames: on. Strap the phone to your eating wrist.</li>

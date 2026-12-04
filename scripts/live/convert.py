@@ -147,6 +147,48 @@ class StreamConverter:
 SENSOR_LOGGER_FILES = {"acc": "accelerometer.csv", "gyro": "gyroscope.csv", "gravity": "gravity.csv"}
 
 
+def wrist_motion_vectors(values):
+    """Read one standardized Sensor Logger watch sample without combining devices."""
+    vectors = []
+    for prefix in ("acceleration", "rotationRate", "gravity"):
+        components = [values.get(prefix + axis) for axis in "XYZ"]
+        if any(value is None for value in components):
+            raise ValueError(f"Wrist Motion is missing {prefix}X/Y/Z")
+        vector = np.asarray(components, dtype=np.float64)
+        if not np.isfinite(vector).all():
+            raise ValueError("Wrist Motion contains non-finite values")
+        vectors.append(vector)
+    if not 7 <= np.linalg.norm(vectors[2]) <= 12:
+        raise ValueError(
+            "Wrist Motion gravity must be in m/s². Turn on Standardise Units & Frames "
+            "in Sensor Logger and start a new recording."
+        )
+    return tuple(vectors)
+
+
+def read_wrist_motion_table(text):
+    rows = list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
+    if not rows:
+        raise ValueError("empty Wrist Motion file")
+    # Subtract integer epoch nanoseconds before converting to floating seconds.
+    if "seconds_elapsed" in rows[0]:
+        times = np.array([float(row["seconds_elapsed"]) for row in rows])
+    else:
+        stamps = [int(row["time"]) for row in rows]
+        origin = min(stamps)
+        times = np.array([(stamp - origin) / 1e9 for stamp in stamps])
+    if not np.isfinite(times).all():
+        raise ValueError("Wrist Motion contains non-finite timestamps")
+    values = [wrist_motion_vectors(row) for row in rows]
+    order = np.argsort(times, kind="stable")
+    times = times[order]
+    keep = np.concatenate(([True], np.diff(times) > 0))
+    order = order[keep]
+    times = times[keep]
+    acc, gyro, gravity = (np.array([values[i][axis] for i in order]) for axis in range(3))
+    return times - times[0], acc, gyro, gravity, None
+
+
 def read_sensor_logger_table(text):
     rows = list(csv.DictReader(io.StringIO(text)))
 
@@ -163,28 +205,28 @@ def read_sensor_logger_table(text):
     return times[order], values[order]
 
 
-def read_sensor_logger_export(path):
+def read_sensor_logger_export(path, sensor_source="phone"):
     path = Path(path)
-    texts = {}
-
+    required = ["wristmotion.csv"] if sensor_source == "watch" else list(SENSOR_LOGGER_FILES.values())
     if path.is_dir():
-        for file in path.iterdir():
-            texts[file.name.lower()] = file
-        read = lambda key: texts[key].read_text(encoding="utf-8")
+        texts = {
+            file.name.lower(): file.read_text(encoding="utf-8-sig")
+            for file in path.iterdir() if file.name.lower() in required and file.is_file()
+        }
     else:
-        archive = zipfile.ZipFile(path)
-        for name in archive.namelist():
-            texts[Path(name).name.lower()] = name
-        read = lambda key: archive.read(texts[key]).decode("utf-8")
-
-    missing = [name for name in SENSOR_LOGGER_FILES.values() if name not in texts]
-
+        with zipfile.ZipFile(path) as archive:
+            texts = {
+                Path(name).name.lower(): archive.read(name).decode("utf-8-sig")
+                for name in archive.namelist() if Path(name).name.lower() in required
+            }
+    missing = [name for name in required if name not in texts]
     if missing:
-        raise ValueError(
-            f"{path}: missing {missing}. Record with Accelerometer, Gyroscope and Gravity turned on."
-        )
+        sensors = "Wrist Motion" if sensor_source == "watch" else "Accelerometer, Gyroscope and Gravity"
+        raise ValueError(f"{path}: missing {missing}. Record with {sensors} turned on.")
+    if sensor_source == "watch":
+        return read_wrist_motion_table(texts["wristmotion.csv"])
 
-    tables = {key: read_sensor_logger_table(read(name)) for key, name in SENSOR_LOGGER_FILES.items()}
+    tables = {key: read_sensor_logger_table(texts[name]) for key, name in SENSOR_LOGGER_FILES.items()}
     times, acc = tables["acc"]
 
     def align(key):
@@ -196,11 +238,19 @@ def read_sensor_logger_export(path):
     return times - times[0], acc, align("gyro"), align("gravity"), None
 
 
-def read_any_recording(path):
+def read_any_recording(path, sensor_source="phone"):
     path = Path(path)
 
     if path.is_dir() or path.suffix.lower() == ".zip":
-        return read_sensor_logger_export(path)
+        return read_sensor_logger_export(path, sensor_source)
+
+    with path.open("r", encoding="utf-8-sig", newline="") as file:
+        columns = next(csv.reader(file), [])
+        if "accelerationX" in columns:
+            if sensor_source != "watch":
+                raise ValueError("This is a Wrist Motion CSV. Select Apple Watch or use --sensor-source watch.")
+            file.seek(0)
+            return read_wrist_motion_table(file.read())
 
     return read_stream_csv(path)
 

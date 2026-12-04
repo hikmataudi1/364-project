@@ -14,7 +14,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "train"))
 
 from common import ROOT, RUNS_DIR, load_json, load_normalization, normalize
-from convert import StreamConverter, load_profiles, read_any_recording
+from convert import StreamConverter, load_profiles, read_any_recording, wrist_motion_vectors
 from metrics import clean_segments, segments
 from models import EpisodeCNN, build_gesture_model, gesture_label, gesture_options
 from postprocess import eating_speed
@@ -29,6 +29,8 @@ def parse_args():
     parser.add_argument("--gesture-run", required=True, help="KU Leuven run under results/runs")
     parser.add_argument("--meal-run", help="Clemson run under results/runs (optional)")
     parser.add_argument("--profile", default="sensor_logger", help="Source profile in config/live_profiles.json")
+    parser.add_argument("--sensor-source", choices=("phone", "watch"), default="phone",
+                        help="Select phone sensors or Apple Watch Wrist Motion (standardized units required)")
     parser.add_argument("--save", metavar="FILE.jsonl", help="With --listen: also save every pushed message, to replay later")
     parser.add_argument("--axes", default="x,y,z", help="Phone axis to training axis map, e.g. '-y,x,z'")
     source = parser.add_mutually_exclusive_group(required=True)
@@ -251,12 +253,12 @@ def timed_chunks(times, acc, gyro, gravity, speed, chunk_seconds=0.5):
         index = stop
 
 
-def replay_source(path, speed):
+def replay_source(path, speed, sensor_source="phone"):
     if str(path).endswith(".jsonl"):
-        yield from pushed_messages_source(path, speed)
+        yield from pushed_messages_source(path, speed, sensor_source)
         return
 
-    times, acc, gyro, gravity, _ = read_any_recording(path)
+    times, acc, gyro, gravity, _ = read_any_recording(path, sensor_source)
     yield from timed_chunks(times, acc, gyro, gravity, speed)
 
 
@@ -282,7 +284,34 @@ def entry_vector(entry):
     return [float(x), float(y), float(z)]
 
 
-def parse_payload(data, state):
+def parse_watch_payload(entries, state):
+    watch_entries = [entry for entry in entries
+                     if isinstance(entry, dict) and str(entry.get("name", "")).lower() == "wrist motion"]
+    rows = []
+    latest = state.get("watch_last_time_ns", -1)
+    for entry in sorted(watch_entries, key=lambda item: int(item["time"])):
+        stamp = int(entry["time"])
+        if stamp <= latest:
+            continue
+        acc, gyro, gravity = wrist_motion_vectors(entry.get("values", {}))
+        rows.append((stamp, acc, gyro, gravity))
+        latest = stamp
+    if not rows:
+        return None
+    origin = state.setdefault("watch_first_time_ns", rows[0][0])
+    state["watch_last_time_ns"] = latest
+    if not state.get("announced"):
+        print("Apple Watch Wrist Motion received: acceleration, rotation and gravity.")
+        state["announced"] = True
+    return (
+        np.array([(row[0] - origin) / 1e9 for row in rows]),
+        np.array([row[1] for row in rows]),
+        np.array([row[2] for row in rows]),
+        np.array([row[3] for row in rows]),
+    )
+
+
+def parse_payload(data, state, sensor_source="phone"):
     if isinstance(data, dict) and "time_s" in data:
         return (
             np.asarray(data["time_s"], dtype=np.float64),
@@ -292,6 +321,12 @@ def parse_payload(data, state):
         )
 
     entries = data.get("payload", []) if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        raise ValueError("Sensor Logger payload must be a list")
+    observed = {str(entry.get("name", "")).lower() for entry in entries if isinstance(entry, dict)}
+    state.setdefault("names", set()).update(observed)
+    if sensor_source == "watch":
+        return parse_watch_payload(entries, state)
 
     sensor_entries = [
         entry
@@ -369,9 +404,10 @@ def local_address():
         probe.close()
 
 
-def listen_source(port, save_path=None):
+def listen_source(port, save_path=None, sensor_source="phone"):
     readings = queue.Queue()
     state = {}
+    parse_lock = threading.Lock()
     save_file = open(save_path, "a", encoding="utf-8") if save_path else None
 
     class Handler(BaseHTTPRequestHandler):
@@ -390,17 +426,16 @@ def listen_source(port, save_path=None):
             try:
                 data = json.loads(body)
 
-                if save_file is not None:
-                    save_file.write(json.dumps(data) + "\n")
-                    save_file.flush()
-
-                parsed = parse_payload(data, state)
-
-                if parsed is not None:
-                    readings.put(parsed)
+                with parse_lock:
+                    if save_file is not None:
+                        save_file.write(json.dumps(data) + "\n")
+                        save_file.flush()
+                    parsed = parse_payload(data, state, sensor_source)
+                    if parsed is not None:
+                        readings.put(parsed)
 
                 self.send_response(200)
-            except (ValueError, KeyError, TypeError, AttributeError) as error:
+            except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
                 print(f"Could not read a message: {error}")
                 self.send_response(400)
 
@@ -412,6 +447,7 @@ def listen_source(port, save_path=None):
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"Listening. In Sensor Logger set the HTTP Push URL to: http://{local_address()}:{port}/")
+    print(f"Selected sensor source: {sensor_source}")
 
     try:
         while True:
@@ -423,18 +459,18 @@ def listen_source(port, save_path=None):
             save_file.close()
 
 
-def pushed_messages_source(path, speed):
+def pushed_messages_source(path, speed, sensor_source="phone"):
     state = {}
     chunks = []
 
     with open(path, "r", encoding="utf-8") as file:
         for line in file:
-            parsed = parse_payload(json.loads(line), state)
+            parsed = parse_payload(json.loads(line), state, sensor_source)
             if parsed is not None:
                 chunks.append(parsed)
 
     if not chunks:
-        raise SystemExit(f"{path}: no accelerometer readings with gyroscope and gravity")
+        raise SystemExit(f"{path}: no usable {sensor_source} readings with acceleration, gyroscope and gravity")
 
     times = np.concatenate([chunk[0] for chunk in chunks])
     acc = np.vstack([chunk[1] for chunk in chunks])
@@ -447,6 +483,8 @@ def main():
     args = parse_args()
     profiles = load_profiles()
     source_profile = profiles["sources"][args.profile]
+    if args.sensor_source == "watch" and args.profile != "sensor_logger":
+        raise SystemExit("Apple Watch input requires --profile sensor_logger and Standardise Units & Frames on.")
 
     gestures = GestureTracker(args.gesture_run)
     gesture_converter = StreamConverter(source_profile, profiles["targets"]["fd1"], args.axes)
@@ -460,7 +498,9 @@ def main():
     if args.ui:
         state = LiveState(
             {
-                "source": f"replay {Path(args.replay).name}" if args.replay else f"listening on port {args.listen}",
+                "source": (f"{args.sensor_source} replay {Path(args.replay).name}" if args.replay
+                           else f"{args.sensor_source} listening on port {args.listen}"),
+                "sensor_source": args.sensor_source,
                 "gesture_model": args.gesture_run,
                 "meal_model": args.meal_run,
                 "lookahead": gestures.lookahead / gestures.rate,
@@ -470,7 +510,8 @@ def main():
         start_ui(args.ui, state)
 
     print()
-    source = replay_source(args.replay, args.speed) if args.replay else listen_source(args.listen, args.save)
+    source = (replay_source(args.replay, args.speed, args.sensor_source) if args.replay
+              else listen_source(args.listen, args.save, args.sensor_source))
     pending = np.zeros((0, 6), dtype=np.float32)
     step = round(args.step_seconds * gestures.rate)
     stream_end = 0.0
@@ -518,7 +559,7 @@ def main():
                     if len(block):
                         acc_mean = block[:, :3].mean(axis=0)
                         print(
-                            f"[{clock(stream_end)}] stream: phone {raw_count / args.show_stream:.0f}/s "
+                            f"[{clock(stream_end)}] stream: {args.sensor_source} {raw_count / args.show_stream:.0f}/s "
                             f"→ model {len(block) / args.show_stream:.0f}/s | "
                             f"acc mean ({acc_mean[0]:+.1f}, {acc_mean[1]:+.1f}, {acc_mean[2]:+.1f}) "
                             f"|acc| {np.linalg.norm(block[:, :3], axis=1).mean():.1f} m/s² | "
@@ -563,7 +604,7 @@ def main():
               f"median {speed['median_seconds_between_bites']:.1f} s between bites")
 
     if args.replay and not str(args.replay).endswith(".jsonl"):
-        labels = read_any_recording(args.replay)[4]
+        labels = read_any_recording(args.replay, args.sensor_source)[4]
         if labels is not None:
             true_bites = int(np.sum(np.diff(np.concatenate(([0], (labels == 1).astype(int)))) == 1))
             true_sips = int(np.sum(np.diff(np.concatenate(([0], (labels == 2).astype(int)))) == 1))
