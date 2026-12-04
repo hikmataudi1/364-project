@@ -169,7 +169,7 @@ class Session:
                 self.counts[event["type"]] += 1
             self.pending = self.pending[:0]
 
-        if self.meals:
+        if self.meals is not None and self.meal_converter is not None:
             for change in self.meals.update(self.meal_converter.push(times, acc, gyro, gravity)):
                 if change["type"] == "meal started":
                     text = "meal started"

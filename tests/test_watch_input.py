@@ -46,12 +46,14 @@ def watch_csv():
 class WatchParserTests(unittest.TestCase):
     def test_watch_ignores_phone_and_keeps_vectors_together(self):
         parsed = parse_payload({"payload": phone() + [wrist()]}, {}, "watch")
+        assert parsed is not None, "Expected usable sensor samples"
         np.testing.assert_array_equal(parsed[1], [[1, 2, 3]])
         np.testing.assert_array_equal(parsed[2], [[.1, .2, .3]])
         np.testing.assert_array_equal(parsed[3], [[0, 0, 9.80665]])
 
     def test_phone_mode_preserves_previous_input(self):
         parsed = parse_payload({"payload": phone() + [wrist()]}, {})
+        assert parsed is not None, "Expected usable sensor samples"
         np.testing.assert_array_equal(parsed[1], [[99, 98, 97]])
 
     def test_phone_cannot_start_watch_session(self):
@@ -61,9 +63,11 @@ class WatchParserTests(unittest.TestCase):
         stamp = wrist()["time"]
         state = {}
         parsed = parse_payload([wrist(stamp + 10_000_001), wrist(stamp), wrist(stamp)], state, "watch")
+        assert parsed is not None, "Expected usable sensor samples"
         np.testing.assert_array_equal(parsed[0], [0, .010000001])
         self.assertIsNone(parse_payload([wrist(stamp)], state, "watch"))
         parsed = parse_payload([wrist(stamp + 20_000_002)], state, "watch")
+        assert parsed is not None, "Expected usable sensor samples"
         self.assertAlmostEqual(parsed[0][0], .020000002)
 
     def test_rejected_batch_does_not_advance_timestamp(self):
@@ -87,6 +91,7 @@ class WatchParserTests(unittest.TestCase):
 
     def test_unit_conversion_is_applied_once(self):
         parsed = parse_payload([wrist(), wrist(wrist()["time"] + 100_000_000)], {}, "watch")
+        assert parsed is not None, "Expected usable sensor samples"
         profiles = load_profiles()
         converted = StreamConverter(profiles["sources"]["sensor_logger"], profiles["targets"]["fd1"]).push(*parsed)
         np.testing.assert_allclose(converted[0, :3], [1, 2, 12.80665], rtol=1e-6)
